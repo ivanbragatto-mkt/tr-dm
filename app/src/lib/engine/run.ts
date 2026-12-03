@@ -1,7 +1,7 @@
 // The flow engine, as pure functions: a graph and a person's snapshot go in, a list of things to do comes out.
 // No database, no network, no clock (except what the caller passes in), so it can be tested without Meta.
 // The browser demo (lib/store.ts) still has its own copy of these rules; the two should be merged later.
-import { type PdfRef, type FlowAction, type FlowNode, type Graph, type Row, type TriggerSource, isComment, normalize, triggerOf } from "../flow";
+import { buttonsOf, type PdfRef, type FlowAction, type FlowNode, type Graph, type Row, type TriggerSource, isComment, normalize, triggerOf } from "../flow";
 import type { Lang } from "../i18n";
 
 export type Snapshot = {
@@ -16,7 +16,7 @@ export type Snapshot = {
 
 export type Effect =
   | { type: "public_reply"; nodeId: string; text: string }
-  | { type: "message"; nodeId: string; text: string; button?: string; pdf?: PdfRef; mode: "private_reply" | "window" }
+  | { type: "message"; nodeId: string; text: string; /** First button (kept for older readers). */ button?: string; /** All buttons, up to three, each with the handle its tap leaves by. */ buttons?: { handle: string; title: string }[]; pdf?: PdfRef; mode: "private_reply" | "window" }
   | { type: "blocked"; nodeId: string; reason: "window" }
   | { type: "tag_add"; value: string }
   | { type: "tag_remove"; value: string }
@@ -144,7 +144,7 @@ export function runGraph(input: RunInput): RunOutput {
       case "message": {
         const lang = snap.language;
         const text = d.text[lang] || d.text[defaultLang] || "";
-        const button = d.button[lang] || d.button[defaultLang] || "";
+        const buttons = buttonsOf(d, lang, defaultLang);
         const asPrivate = !snap.windowOpen && privateAvail && !d.pdf;
         if (!snap.windowOpen && !asPrivate) {
           // Meta: outside the 24h window only the one private reply to a comment is allowed, and never a document.
@@ -160,7 +160,7 @@ export function runGraph(input: RunInput): RunOutput {
           privateAvail = false;
           privateUsed = true;
         }
-        effects.push({ type: "message", nodeId: node.id, text, button: button || undefined, pdf: d.pdf ?? undefined, mode: asPrivate ? "private_reply" : "window" });
+        effects.push({ type: "message", nodeId: node.id, text, button: buttons[0]?.title, buttons: buttons.length ? buttons : undefined, pdf: d.pdf ?? undefined, mode: asPrivate ? "private_reply" : "window" });
         steps.push({ nodeId: node.id, nodeType: "message", outcome: "sent" });
         return follow(node, "next"); // "tap" continues only when the person taps
       }

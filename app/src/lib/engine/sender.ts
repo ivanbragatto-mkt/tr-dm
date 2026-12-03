@@ -14,6 +14,7 @@ const PRIVATE_REPLY_DAYS = 7;
 const TEXT_BYTES = 1000; // Meta: text must be 1000 bytes or less
 const BUTTON_TEXT = 640;
 const BUTTON_TITLE = 20;
+const MAX_TEMPLATE_BUTTONS = 3;
 
 /** Cuts text to a byte limit without splitting a character. */
 export function clipBytes(s: string, max: number): string {
@@ -54,8 +55,11 @@ export function buildRequest(msg: Row, igId: string, contact: Row | null, now: D
   const url = `${base}/${igId}/messages`;
   if (msg.kind === "doc") return { url, body: { recipient, message: { attachment: { type: "file", payload: { url: b.url } } } } };
   const text = String(b.text ?? "");
-  if (b.button && b.payload) {
-    return { url, body: { recipient, message: { attachment: { type: "template", payload: { template_type: "button", text: [...text].slice(0, BUTTON_TEXT).join(""), buttons: [{ type: "postback", title: [...String(b.button)].slice(0, BUTTON_TITLE).join(""), payload: b.payload }] } } } } };
+  // up to 3 buttons (Meta's limit for a button template); older queued messages only have `button` + `payload`
+  const list: { title: string; payload: string }[] = Array.isArray(b.buttons) && b.buttons.length ? b.buttons : b.button && b.payload ? [{ title: b.button, payload: b.payload }] : [];
+  if (list.length) {
+    const buttons = list.slice(0, MAX_TEMPLATE_BUTTONS).map((x) => ({ type: "postback", title: [...String(x.title)].slice(0, BUTTON_TITLE).join(""), payload: x.payload }));
+    return { url, body: { recipient, message: { attachment: { type: "template", payload: { template_type: "button", text: [...text].slice(0, BUTTON_TEXT).join(""), buttons } } } } };
   }
   return { url, body: { recipient, message: { text: clipBytes(text, TEXT_BYTES) } } };
 }

@@ -257,6 +257,12 @@ function MessageEditor({ d, update, defaultLang }: { d: Extract<NodeData, { kind
       <Field label={t("ed.btn.opt")} htmlFor="me-b" hint={t("ed.msg.hint")}>
         <Input id="me-b" lang={lang} maxLength={MAX_BTN} value={btn} onChange={(e) => update({ ...d, button: { ...d.button, [lang]: e.target.value } })} />
       </Field>
+      <Field label={t("ed.btn.2")} htmlFor="me-b2" hint={t("ed.btn.more")}>
+        <Input id="me-b2" lang={lang} maxLength={MAX_BTN} value={d.button2?.[lang] ?? ""} onChange={(e) => update({ ...d, button2: { ...d.button2, [lang]: e.target.value } })} />
+      </Field>
+      <Field label={t("ed.btn.3")} htmlFor="me-b3">
+        <Input id="me-b3" lang={lang} maxLength={MAX_BTN} value={d.button3?.[lang] ?? ""} onChange={(e) => update({ ...d, button3: { ...d.button3, [lang]: e.target.value } })} />
+      </Field>
       <div>
         <div className="mb-1.5 text-sm font-semibold">{t("wiz.pdf")}</div>
         {d.pdf ? (

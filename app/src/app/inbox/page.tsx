@@ -291,7 +291,11 @@ function Bubble({ m }: { m: Message }) {
         ) : (
           m.text
         )}
-        {m.button && <div className="mt-2 rounded-pill border border-white/50 px-3 py-1.5 text-center font-medium">{m.button}</div>}
+        {(m.buttons?.length ? m.buttons : m.button ? [m.button] : []).map((b, i) => (
+          <div key={i} className="mt-2 rounded-pill border border-white/50 px-3 py-1.5 text-center font-medium">
+            {b}
+          </div>
+        ))}
       </div>
       {mine && m.status === "queued" && <span className="mt-1 text-[13px]">{t("inbox.msg.queued")}</span>}
       {mine && m.status === "failed" && <span className="mt-1 max-w-[85%] text-[13px] text-danger">{t("inbox.msg.failed", { why: m.failure ?? "?" })}</span>}

@@ -107,5 +107,54 @@ const loop = mk([N("t", { kind: "trigger", source: "dm_keyword", postScope: "all
 const lp = runGraph({ ...base2, graph: loop, snapshot: snap({ windowOpen: true }) });
 ck("a loop in the graph is cut at 40 steps", lp.truncated && lp.steps.length <= 40);
 
+// ---- a message with three buttons: a small menu, each button its own path
+import { buttonsOf, handlesOf } from "../src/lib/flow";
+import { buildRequest } from "../src/lib/engine/sender";
+const menuMsg = { kind: "message" as const, text: { "pt-BR": "Escolha:" }, button: { "pt-BR": "Preços", "en": "Prices" }, button2: { "pt-BR": "Demo" }, button3: { "pt-BR": "Falar com alguém" }, pdf: null };
+const menu = mk(
+  [
+    N("t", { kind: "trigger", source: "dm_keyword", postScope: "all", postId: null, anyWord: true, keywords: [] }),
+    N("m", menuMsg),
+    N("a", { kind: "actions", items: [{ type: "addTag", value: "preco" }] }),
+    N("b", { kind: "actions", items: [{ type: "addTag", value: "demo" }] }),
+    N("c", { kind: "actions", items: [{ type: "addTag", value: "humano" }] }),
+  ],
+  [E("t", "next", "m"), E("m", "tap", "a"), E("m", "tap2", "b"), E("m", "tap3", "c")],
+);
+const mr = runGraph({ ...base2, graph: menu, snapshot: snap({ windowOpen: true }) });
+const me = mr.effects.find((e) => e.type === "message");
+ck("menu: the message carries three buttons in order", !!me && me.type === "message" && JSON.stringify(me.buttons) === JSON.stringify([{ handle: "tap", title: "Preços" }, { handle: "tap2", title: "Demo" }, { handle: "tap3", title: "Falar com alguém" }]));
+ck("menu: the first button is also in `button` (older readers)", !!me && me.type === "message" && me.button === "Preços");
+ck("menu: sending alone does not take any button's path", !mr.effects.some((e) => e.type === "tag_add"));
+for (const [h, tag] of [["tap", "preco"], ["tap2", "demo"], ["tap3", "humano"]] as const) {
+  const r = runGraph({ ...base2, graph: menu, start: { nodeId: "m", handle: h }, snapshot: snap({ windowOpen: true }) });
+  ck(`menu: tapping ${h} follows only its own path`, r.effects.filter((e) => e.type === "tag_add").map((e) => (e as { value: string }).value).join() === tag);
+}
+ck("menu: button text follows the person's language, falling back to the default", buttonsOf(menuMsg, "en", "pt-BR").map((b) => b.title).join("|") === "Prices|Demo|Falar com alguém");
+ck("menu: the node shows an output per button", handlesOf(menu.nodes[1]).map((h) => h.id).join() === "next,tap,tap2,tap3");
+ck("menu: one button only still gives next + tap", handlesOf(N("x", { kind: "message", text: {}, button: { "pt-BR": "Ok" }, pdf: null })).map((h) => h.id).join() === "next,tap");
+ck("menu: no button gives only next", handlesOf(N("x", { kind: "message", text: {}, button: {}, pdf: null })).map((h) => h.id).join() === "next");
+ck("menu: a graph with three connected buttons is valid", validateGraph(menu, "pt-BR", { requireUpload: false }).length === 0, JSON.stringify(validateGraph(menu, "pt-BR")));
+const longBtn = mk([menu.nodes[0], { ...menu.nodes[1], data: { ...menuMsg, button3: { "pt-BR": "x".repeat(21) } } }], [E("t", "next", "m")]);
+ck("menu: a third button over 20 characters is flagged", validateGraph(longBtn, "pt-BR").some((i) => i.key === "ed.i.btn"));
+const noDefault = mk([menu.nodes[0], { ...menu.nodes[1], data: { ...menuMsg, button2: { en: "Demo" } } }], [E("t", "next", "m")]);
+ck("menu: a second button without the default-language label is flagged", validateGraph(noDefault, "pt-BR").some((i) => i.key === "ed.i.btndef"));
+const loopMenu = mk([menu.nodes[0], menu.nodes[1]], [E("t", "next", "m"), E("m", "tap2", "m")]);
+ck("menu: a button that loops back to its own message is allowed", !validateGraph(loopMenu, "pt-BR").some((i) => i.key === "ed.i.cycle"), JSON.stringify(validateGraph(loopMenu, "pt-BR")));
+
+// what goes to Instagram
+process.env.META_GRAPH_VERSION ??= "v21.0";
+const baseMsg = { kind: "text", created_at: new Date().toISOString() };
+const rq = (body: unknown) => buildRequest({ ...baseMsg, body }, "IG1", { window_expires_at: new Date(Date.now() + 3600_000).toISOString() }, new Date());
+const sent = rq({ text: "Escolha:", mode: "window", recipient: { id: "U1" }, buttons: [{ title: "Preços", payload: "tap:a:m:r" }, { title: "Demo", payload: "tap2:a:m:r" }, { title: "Falar com alguém e mais coisas", payload: "tap3:a:m:r" }, { title: "extra", payload: "tap:z" }] }) as { body: any };
+const tb2 = sent.body?.message?.attachment?.payload;
+ck("send: a button template with exactly 3 postback buttons", tb2?.template_type === "button" && tb2.buttons.length === 3 && tb2.buttons.every((b: any) => b.type === "postback"));
+ck("send: payloads say which button was tapped", tb2?.buttons.map((b: any) => b.payload.split(":")[0]).join() === "tap,tap2,tap3");
+ck("send: titles are cut to 20 characters", tb2?.buttons.every((b: any) => [...b.title].length <= 20));
+const legacy = rq({ text: "Oi", button: "Quero", payload: "tap:a:m:r", mode: "window", recipient: { id: "U1" } }) as { body: any };
+ck("send: an older queued message with one button still works", legacy.body?.message?.attachment?.payload?.buttons?.length === 1);
+const plain = rq({ text: "Oi", mode: "window", recipient: { id: "U1" } }) as { body: any };
+ck("send: no buttons is a plain text message", plain.body?.message?.text === "Oi");
+
 console.log(fails ? fails + " failed" : "all passed");
 process.exit(fails ? 1 : 0);

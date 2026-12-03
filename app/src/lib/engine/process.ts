@@ -202,14 +202,14 @@ export function pickAutomation(autos: Row[], inb: Inbound): { auto: Row; graph: 
 async function handleTap(db: DB, acc: Row, org: Row, contact: Row, conv: Row, inb: Inbound, now: Date): Promise<Outcome> {
   // tap:<automation>:<step>:<run>. The run makes each message's button its own: a new comment gets a new button that works again.
   // Older buttons (no run id) are limited to one tap per person.
-  const m = /^tap:([0-9a-f-]{36}):([\w-]{1,64})(?::([0-9a-f-]{36}))?$/i.exec(inb.payload ?? "");
+  const m = /^(tap[23]?):([0-9a-f-]{36}):([\w-]{1,64})(?::([0-9a-f-]{36}))?$/i.exec(inb.payload ?? "");
   if (!m) return { status: "ignored", reason: "button payload is not one of ours" };
-  const [, autoId, nodeId, fromRun] = m;
+  const [, handle, autoId, nodeId, fromRun] = m; // handle: tap, tap2 or tap3 = which button of the message
   const auto = (must(await db.from("automations").select("id,default_language,live_version_id,live:automation_versions!automations_live_version_fk(graph)").eq("id", autoId).eq("org_id", acc.org_id).eq("status", "live").limit(1), "tap automation") as unknown as Row[])[0];
   const graph = auto?.live?.graph as Graph | undefined;
   if (!auto || !graph?.nodes.some((n) => n.id === nodeId)) return { status: "ignored", reason: "automation or step no longer live" };
   // one tap per button per person
-  const ins = await db.from("automation_firings").insert({ org_id: acc.org_id, automation_id: auto.id, contact_id: contact.id, post_external_id: fromRun ? `tap:${nodeId}:${fromRun}` : `tap:${nodeId}` });
+  const ins = await db.from("automation_firings").insert({ org_id: acc.org_id, automation_id: auto.id, contact_id: contact.id, post_external_id: fromRun ? `${handle}:${nodeId}:${fromRun}` : `${handle}:${nodeId}` });
   if (ins.error) return ins.error.code === "23505" ? { status: "ignored", reason: "this button was already used by this person" } : fail(ins.error.message);
 
   const snapshot = await loadSnapshot(db, contact, org, now, true);
@@ -220,7 +220,7 @@ async function handleTap(db: DB, acc: Row, org: Row, contact: Row, conv: Row, in
     if (fr.followers != null) snapshot.followers = fr.followers;
   }
   const t = triggerNode(graph);
-  const out = runGraph({ graph, start: { nodeId, handle: "tap" }, snapshot, source: t?.t.source ?? "ig_comment", defaultLang: (auto.default_language as Lang) ?? "pt-BR", privateReplyAvailable: false, publicRotation: 0 });
+  const out = runGraph({ graph, start: { nodeId, handle }, snapshot, source: t?.t.source ?? "ig_comment", defaultLang: (auto.default_language as Lang) ?? "pt-BR", privateReplyAvailable: false, publicRotation: 0 });
   const run = must(await db.from("runs").insert({ org_id: acc.org_id, automation_id: auto.id, version_id: auto.live_version_id, contact_id: contact.id, status: "running" }).select("id").single(), "run") as Row;
   await db.from("events").insert({ org_id: acc.org_id, type: "quick_reply_tapped", contact_id: contact.id, automation_id: auto.id });
   await finishRun(db, { acc, conv, contact, inb, auto, runId: run.id, out, now });
@@ -369,7 +369,12 @@ async function finishRun(db: DB, f: Finish) {
         if (e.text) {
           await queueMessage(db, acc, conv.id, {
             kind: "text",
-            body: { text: fillVars(e.text, contact), button: e.button ?? null, payload: e.button ? `tap:${auto.id}:${e.nodeId}:${runId}` : null, mode: e.mode, recipient },
+            body: {
+              text: fillVars(e.text, contact), button: e.button ?? null, payload: e.button ? `tap:${auto.id}:${e.nodeId}:${runId}` : null,
+              // every button, each with the payload that says which one was tapped (tap, tap2, tap3)
+              buttons: (e.buttons ?? []).map((b) => ({ title: b.title, payload: `${b.handle}:${auto.id}:${e.nodeId}:${runId}` })),
+              mode: e.mode, recipient,
+            },
             automationId: auto.id, nodeId: e.nodeId, runId,
             scheduledFor: e.mode === "private_reply" ? heldUntil ?? undefined : undefined,
           });

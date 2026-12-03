@@ -41,8 +41,8 @@ export function summaryOf(d: NodeData, t: T, lang: Lang, posts: { id: string; ca
       return [d.replies.filter(Boolean)[0] ?? "—", d.replies.filter(Boolean).length > 1 ? `+${d.replies.filter(Boolean).length - 1}` : ""];
     case "message": {
       const txt = d.text[lang] || Object.values(d.text).find(Boolean) || "";
-      const btn = d.button[lang] || Object.values(d.button).find(Boolean) || "";
-      return [txt || (d.pdf ? "" : "—"), btn ? `[ ${btn} ]` : "", d.pdf ? `📎 ${d.pdf.name}` : ""];
+      const btns = [d.button, d.button2, d.button3].map((m) => m?.[lang] || Object.values(m ?? {}).find(Boolean) || "").filter(Boolean);
+      return [txt || (d.pdf ? "" : "—"), ...btns.map((b) => `[ ${b} ]`), d.pdf ? `📎 ${d.pdf.name}` : ""];
     }
     case "condition":
       return d.rows.slice(0, 3).map((r) => `${t(fieldKey(r.field))} ${t(opKey(r.op))} ${r.value || "…"}`).concat(d.rows.length > 3 ? [`+${d.rows.length - 3}`] : []);

@@ -6,7 +6,7 @@ import type { Lang } from "./i18n";
 import * as remote from "./remote";
 import { fillVars } from "./vars";
 import { remoteEnabled } from "./supabase/client";
-import { type PdfRef, buildGraph, isComment, matchTrigger, normalize, triggerOf, uid as fuid, type FlowAction, type FlowNode, type Graph, type PostScope, type Row } from "./flow";
+import { type PdfRef, buildGraph, buttonsOf, isComment, matchTrigger, normalize, triggerOf, uid as fuid, type FlowAction, type FlowNode, type Graph, type PostScope, type Row } from "./flow";
 
 export type { PostScope };
 export type Status = "draft" | "live" | "paused";
@@ -75,6 +75,9 @@ export type Message = {
   sender: "contact" | "bot" | "agent" | "system";
   text: string;
   button?: string;
+  /** All button labels in order (up to 3) and the handle each one leaves by. */
+  buttons?: string[];
+  tapHandles?: string[];
   nodeId?: string;
   at: number;
   /** This message was a public comment on a post, not a direct message. */
@@ -578,7 +581,7 @@ function visit(aId: string, g: Graph, convId: string, contactId: string, node: F
     case "message": {
       const lang = contact.language;
       const text = d.text[lang] || d.text[a.defaultLang] || "";
-      const button = d.button[lang] || d.button[a.defaultLang] || "";
+      const buttons = buttonsOf(d, lang, a.defaultLang);
       const open = windowOpen(contact);
       const asPrivateReply = !open && !ctx.privateReplyUsed && !d.pdf;
       if (!open && !asPrivateReply) {
@@ -587,7 +590,7 @@ function visit(aId: string, g: Graph, convId: string, contactId: string, node: F
       }
       if (asPrivateReply) ctx.privateReplyUsed = true;
       const msgs: Message[] = [];
-      if (text) msgs.push({ id: uid("m"), kind: "text", sender: "bot", text: fillVars(text, personOf(contact)), button: button || undefined, nodeId: node.id, at: tick() });
+      if (text) msgs.push({ id: uid("m"), kind: "text", sender: "bot", text: fillVars(text, personOf(contact)), button: buttons[0]?.title, buttons: buttons.length ? buttons.map((b) => b.title) : undefined, tapHandles: buttons.length ? buttons.map((b) => b.handle) : undefined, nodeId: node.id, at: tick() });
       if (d.pdf) msgs.push({ id: uid("m"), kind: "doc", sender: "bot", text: d.pdf.name, nodeId: node.id, at: tick() });
       if (msgs.length) {
         push(convId, msgs);
@@ -718,7 +721,7 @@ export function simulateEvent(automationId: string, who: Who, input: SimInput): 
 }
 
 /** The contact taps the DM button: opens the 24h window and the flow continues from that button. */
-export function simulateTap(conversationId: string) {
+export function simulateTap(conversationId: string, handle = "tap") {
   const conv = state.conversations.find((c) => c.id === conversationId);
   if (!conv) return;
   const a = state.automations.find((x) => x.id === conv.automationId);
@@ -729,12 +732,13 @@ export function simulateTap(conversationId: string) {
   const g = editGraph(a);
   const node = g.nodes.find((n) => n.id === last.nodeId);
   const t = tick();
-  push(conv.id, [{ id: uid("m"), kind: "text", sender: "contact", text: last.button!, at: t }]);
+  const label = last.buttons?.[last.tapHandles?.indexOf(handle) ?? 0] ?? last.button!;
+  push(conv.id, [{ id: uid("m"), kind: "text", sender: "contact", text: label, at: t }]);
   patchContact(contact.id, (c) => ({ ...c, windowExpiresAt: t + 24 * HOUR, lastActivity: t }));
   bump(a.id, { taps: 1, clicked: 1, read: 1 });
   if (node && !getContact(contact.id).automationsPaused) {
     const ctx: Ctx = { privateReplyUsed: true, steps: 0 };
-    for (const e of g.edges.filter((x) => x.source === node.id && x.sourceHandle === "tap")) {
+    for (const e of g.edges.filter((x) => x.source === node.id && x.sourceHandle === handle)) {
       const nx = g.nodes.find((n) => n.id === e.target);
       if (nx) visit(a.id, g, conv.id, contact.id, nx, ctx);
     }

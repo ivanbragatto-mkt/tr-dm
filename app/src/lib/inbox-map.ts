@@ -39,7 +39,7 @@ export function mapMessage(r: Row): Message | null {
   const sender = (r.sender === "agent" ? "agent" : r.sender === "system" ? "system" : "bot") as Message["sender"];
   if (r.kind === "public_reply") return { ...base, kind: "public", sender, text: String(b.text ?? "") };
   if (r.kind === "doc") return { ...base, kind: "doc", sender, text: String(b.name ?? "document"), nodeId: r.node_id ?? undefined };
-  return { ...base, kind: "text", sender, text: String(b.text ?? ""), button: b.button || undefined, nodeId: r.node_id ?? undefined };
+  return { ...base, kind: "text", sender, text: String(b.text ?? ""), button: b.button || undefined, buttons: Array.isArray(b.buttons) && b.buttons.length ? b.buttons.map((x: { title: string }) => String(x.title)) : undefined, nodeId: r.node_id ?? undefined };
 }
 
 export function mapConversation(c: Row, msgs: Row[], notes: Row[]): Conversation {

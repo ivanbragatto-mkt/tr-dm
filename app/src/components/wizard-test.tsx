@@ -10,7 +10,7 @@ import { Button, Card, Field, Input, cx } from "./ui";
 type Item =
   | { kind: "comment"; text: string }
   | { kind: "public"; text: string }
-  | { kind: "dm"; text: string; button?: string; nodeId: string; used?: boolean }
+  | { kind: "dm"; text: string; buttons: { handle: string; title: string }[]; nodeId: string; used?: string }
   | { kind: "doc"; name: string }
   | { kind: "note"; text: string };
 
@@ -31,7 +31,7 @@ export function WizardTest({ graph, defaultLang }: { graph: Graph; defaultLang: 
       if (e.type === "public_reply") return [{ kind: "public", text: fillVars(e.text, person) }];
       if (e.type === "message") {
         const out: Item[] = [];
-        if (e.text) out.push({ kind: "dm", text: fillVars(e.text, person), button: e.button, nodeId: e.nodeId });
+        if (e.text) out.push({ kind: "dm", text: fillVars(e.text, person), buttons: e.buttons ?? [], nodeId: e.nodeId });
         if (e.pdf) out.push({ kind: "doc", name: e.pdf.name });
         return out;
       }
@@ -52,11 +52,11 @@ export function WizardTest({ graph, defaultLang }: { graph: Graph; defaultLang: 
     setRuns(runs + 1);
     setItems([...start, ...toItems(out.effects)]);
   }
-  function tap(idx: number) {
+  function tap(idx: number, handle: string) {
     const it = items[idx];
     if (it.kind !== "dm" || it.used) return;
-    const out = runGraph({ graph, start: { nodeId: it.nodeId, handle: "tap" }, snapshot: snapshot(true), source: "ig_comment", defaultLang, privateReplyAvailable: false, publicRotation: runs });
-    setItems([...items.map((x, i) => (i === idx && x.kind === "dm" ? { ...x, used: true } : x)), { kind: "note", text: t("wiz.try.tapped") }, ...toItems(out.effects)]);
+    const out = runGraph({ graph, start: { nodeId: it.nodeId, handle }, snapshot: snapshot(true), source: "ig_comment", defaultLang, privateReplyAvailable: false, publicRotation: runs });
+    setItems([...items.map((x, i) => (i === idx && x.kind === "dm" ? { ...x, used: handle } : x)), { kind: "note", text: t("wiz.try.tapped") }, ...toItems(out.effects)]);
   }
 
   return (
@@ -116,11 +116,11 @@ export function WizardTest({ graph, defaultLang }: { graph: Graph; defaultLang: 
               return (
                 <div key={i} className="max-w-[88%] space-y-1.5">
                   <div className="rounded-lg bg-white p-2.5 text-text">{it.text}</div>
-                  {it.button && (
-                    <button type="button" disabled={it.used} onClick={() => tap(i)} className={cx("w-full rounded-pill px-3 py-1.5 text-center font-semibold", it.used ? "bg-white/20 opacity-60" : "bg-signature text-on-signature hover:ring-2 hover:ring-white")}>
-                      {it.button}
+                  {it.buttons.map((b) => (
+                    <button key={b.handle} type="button" disabled={!!it.used} onClick={() => tap(i, b.handle)} className={cx("w-full rounded-pill px-3 py-1.5 text-center font-semibold", it.used ? (it.used === b.handle ? "bg-signature text-on-signature" : "bg-white/20 opacity-60") : "bg-signature text-on-signature hover:ring-2 hover:ring-white")}>
+                      {b.title}
                     </button>
-                  )}
+                  ))}
                 </div>
               );
             case "doc":

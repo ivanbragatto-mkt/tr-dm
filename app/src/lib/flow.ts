@@ -34,7 +34,7 @@ export type TriggerData = {
 export type NodeData =
   | TriggerData
   | { kind: "public"; replies: string[] }
-  | { kind: "message"; text: Partial<Record<Lang, string>>; button: Partial<Record<Lang, string>>; pdf: PdfRef | null }
+  | { kind: "message"; text: Partial<Record<Lang, string>>; button: Partial<Record<Lang, string>>; /** Second and third button (optional). */ button2?: Partial<Record<Lang, string>>; button3?: Partial<Record<Lang, string>>; pdf: PdfRef | null }
   | { kind: "condition"; mode: "all" | "any"; rows: Row[] }
   | { kind: "actions"; items: FlowAction[] }
   | { kind: "randomizer"; paths: number[] }
@@ -125,16 +125,33 @@ export function handlesOf(n: FlowNode, lang?: Lang): { id: string; label?: Key |
     case "randomizer":
       return d.paths.map((p, i) => ({ id: `p${i}`, label: `${p}%` }));
     case "message": {
-      const hasBtn = Object.values(d.button).some((v) => (v ?? "").trim()) || (lang ? !!(d.button[lang] ?? "").trim() : false);
-      return hasBtn ? [{ id: "next" }, { id: "tap", label: "ed.h.tap" }] : [{ id: "next" }];
+      const taps = BTN_KEYS.flatMap((k, i) => (slotFilled(d[k]) || (lang ? !!(d[k]?.[lang] ?? "").trim() : false) ? [{ id: TAP_HANDLES[i], label: TAP_LABELS[i] }] : []));
+      return [{ id: "next" }, ...taps];
     }
     default:
       return [{ id: "next" }];
   }
 }
 
-export function hasButton(d: Extract<NodeData, { kind: "message" }>) {
-  return Object.values(d.button).some((v) => (v ?? "").trim());
+type MsgData = Extract<NodeData, { kind: "message" }>;
+const BTN_KEYS = ["button", "button2", "button3"] as const;
+/** Output handles a tap leaves by: the first button is "tap" (as before), then "tap2" and "tap3". */
+export const TAP_HANDLES = ["tap", "tap2", "tap3"] as const;
+const TAP_LABELS: Key[] = ["ed.h.tap", "ed.h.tap2", "ed.h.tap3"];
+export const MAX_BUTTONS = 3;
+export const isTap = (h: string) => (TAP_HANDLES as readonly string[]).includes(h);
+const slotFilled = (m?: Partial<Record<Lang, string>>) => Object.values(m ?? {}).some((v) => (v ?? "").trim());
+
+export function hasButton(d: MsgData) {
+  return BTN_KEYS.some((k) => slotFilled(d[k]));
+}
+
+/** The buttons of a message in the person's language (default language as fallback), each with the handle its tap leaves by. */
+export function buttonsOf(d: MsgData, lang: Lang, defaultLang: Lang): { handle: string; title: string }[] {
+  return BTN_KEYS.flatMap((k, i) => {
+    const title = (d[k]?.[lang] || d[k]?.[defaultLang] || "").trim();
+    return title ? [{ handle: TAP_HANDLES[i], title }] : [];
+  });
 }
 
 /** Default "please follow us" message and button, one per interface language. The wizard lets the person edit them. */
@@ -234,7 +251,7 @@ export function validateGraph(g: Graph, defaultLang: Lang, opts: { requireUpload
   const dfs = (id: string) => {
     color.set(id, 1);
     // a loop that goes through a button tap needs the person to tap again each time, so it cannot send forever
-    for (const e of outs(id).filter((x) => x.sourceHandle !== "tap")) {
+    for (const e of outs(id).filter((x) => !isTap(x.sourceHandle))) {
       const c = color.get(e.target);
       if (c === 1) cyc = true;
       else if (!c) dfs(e.target);
@@ -258,8 +275,10 @@ export function validateGraph(g: Graph, defaultLang: Lang, opts: { requireUpload
     if (d.kind === "message") {
       const txt = (d.text[defaultLang] ?? "").trim();
       if (!txt && !d.pdf) out.push({ nodeId: n.id, key: "ed.i.msg", vars: { lang: defaultLang } });
-      for (const [l, b] of Object.entries(d.button)) if ((b ?? "").length > MAX_BTN) out.push({ nodeId: n.id, key: "ed.i.btn", vars: { lang: l } });
-      if (hasButton(d) && !(d.button[defaultLang] ?? "").trim()) out.push({ nodeId: n.id, key: "ed.i.btndef", vars: { lang: defaultLang } });
+      for (const k of BTN_KEYS) {
+        for (const [l, b] of Object.entries(d[k] ?? {})) if ((b ?? "").length > MAX_BTN) out.push({ nodeId: n.id, key: "ed.i.btn", vars: { lang: l } });
+        if (slotFilled(d[k]) && !(d[k]?.[defaultLang] ?? "").trim()) out.push({ nodeId: n.id, key: "ed.i.btndef", vars: { lang: defaultLang } });
+      }
       if (d.pdf && d.pdf.size > MAX_PDF) out.push({ nodeId: n.id, key: "ed.i.pdf" });
       if (d.pdf && opts.requireUpload && !d.pdf.path) out.push({ nodeId: n.id, key: "ed.i.pdfupload" });
     }
@@ -295,7 +314,7 @@ export function validateGraph(g: Graph, defaultLang: Lang, opts: { requireUpload
       }
     }
     for (const e of outs(id)) {
-      if (n.data.kind === "message" && e.sourceHandle === "tap") continue; // a tap opens the window
+      if (n.data.kind === "message" && isTap(e.sourceHandle)) continue; // a tap opens the window
       walk(e.target, c);
     }
   };
@@ -337,7 +356,7 @@ export function validateGraph(g: Graph, defaultLang: Lang, opts: { requireUpload
       free.add(id);
       const nn = byId.get(id)!;
       outs(id).forEach((e) => {
-        if (nn.data.kind === "message" && e.sourceHandle === "tap") return;
+        if (nn.data.kind === "message" && isTap(e.sourceHandle)) return;
         st.push(e.target);
       });
     }

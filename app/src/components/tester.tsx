@@ -29,7 +29,9 @@ export function Tester({ savedId, keyword, defaultLang, advanced, trigger }: { s
   const c = conversations.find((x) => x.id === conv);
   const person = c && contacts.find((x) => x.id === c.contactId);
   const myWaits = waits.filter((w) => w.conversationId === conv).length;
-  const canTap = !!c && !tapped && [...c.messages].some((m) => m.button && m.nodeId);
+  const lastBtn = c ? [...c.messages].reverse().find((m) => m.button && m.nodeId) : undefined;
+  const tapOptions = lastBtn ? (lastBtn.buttons ?? [lastBtn.button!]).map((title, i) => ({ title, handle: lastBtn.tapHandles?.[i] ?? "tap" })) : [];
+  const canTap = !!c && !tapped && tapOptions.length > 0;
 
   return (
     <Card className="space-y-3 p-4">
@@ -119,18 +121,20 @@ export function Tester({ savedId, keyword, defaultLang, advanced, trigger }: { s
           {msg}
         </p>
       )}
-      {canTap && (
-        <Button
-          variant="secondary"
-          className="w-full"
-          onClick={() => {
-            simulateTap(conv!);
-            setTapped(true);
-          }}
-        >
-          {t("wiz.test.tap")}
-        </Button>
-      )}
+      {canTap &&
+        tapOptions.map((o) => (
+          <Button
+            key={o.handle}
+            variant="secondary"
+            className="w-full"
+            onClick={() => {
+              simulateTap(conv!, o.handle);
+              setTapped(true);
+            }}
+          >
+            {tapOptions.length > 1 ? `${t("wiz.test.tap")}: ${o.title}` : t("wiz.test.tap")}
+          </Button>
+        ))}
       {advanced && waits.length > 0 && (
         <Button
           variant="secondary"
@@ -155,7 +159,7 @@ export function Tester({ savedId, keyword, defaultLang, advanced, trigger }: { s
               <li key={m.id} className={m.sender === "contact" ? "text-text" : m.kind === "event" ? "italic text-text-muted" : "text-accent"}>
                 {m.sender === "contact" ? "◀ " : m.kind === "event" ? "" : "▶ "}
                 {m.kind === "event" && m.text.startsWith("inbox.") ? t(m.text as Key) : m.kind === "doc" ? `📎 ${m.text}` : m.text}
-                {m.button ? ` [${m.button}]` : ""}
+                {(m.buttons ?? (m.button ? [m.button] : [])).map((b) => ` [${b}]`).join("")}
               </li>
             ))}
           </ol>
